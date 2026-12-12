@@ -14,115 +14,137 @@ RHEL/Rocky/AlmaLinux. Architectures: x86_64 and aarch64.
 
 ## Repository Structure
 
-- [profile.sh](profile.sh) — main installation script (~1060 lines), distro-independent
+- [profile.sh](profile.sh) — main installation script (~850 lines), two layers: system + user
+- [profile.sh.old](profile.sh.old) — previous per-user version (interactive menu, `--min`/`--full`,
+  nvm, everything under `$HOME`); kept for reference, not maintained
 - [rename_host.sh](rename_host.sh) — hostname renaming utility
-- [vimrc](vimrc) — Vim configuration (downloaded to `~/.vimrc` during base package install)
+- [vimrc](vimrc) — Vim configuration (installed to `/usr/local/share/profile/vimrc`, symlinked to `~/.vimrc`)
 - [postfix.txt](postfix.txt) — Postfix mail server configuration reference (manual setup)
-- [README.md](README.md) — installation instructions + component table
-- [docs/plans/](docs/plans/) — implementation plans (e.g. the plan that created `profile.sh`)
+- [README.md](README.md) — installation instructions + what gets installed
+- [docs/plans/](docs/plans/) — implementation plans (e.g. the plan that created the original `profile.sh`)
 
 ## Installation Modes
 
 ```bash
-# Interactive (component selection menu) — default
+# Default: system layer if not installed yet (marker file), then user layer
 bash <(curl -fsSL https://raw.githubusercontent.com/mas-kon/profile/main/profile.sh)
 
-# Minimal (only base packages, oh-my-zsh, tmux, aliases — no nvim/tools)
-bash <(curl -fsSL https://raw.githubusercontent.com/mas-kon/profile/main/profile.sh) --min
+# User layer only (no packages, almost no network)
+bash <(curl -fsSL https://raw.githubusercontent.com/mas-kon/profile/main/profile.sh) --user
 
-# Full (all components, no menu)
-bash <(curl -fsSL https://raw.githubusercontent.com/mas-kon/profile/main/profile.sh) --full
+# (Re)install / update the system layer, then user layer
+bash <(curl -fsSL https://raw.githubusercontent.com/mas-kon/profile/main/profile.sh) --system
 
-# Preview component list without installing
+# Preview without installing
 bash <(curl -fsSL https://raw.githubusercontent.com/mas-kon/profile/main/profile.sh) --dry-run
 ```
 
-Every run writes a log file to `$HOME/profile_install_<TIMESTAMP>.log`. After the menu and
-`--dry-run` exit, `start_log_capture()` tees all stdout/stderr (incl. external command
-warnings, e.g. npm) into it; `log()`/`log_error()` then only print to avoid duplicates.
+Typical flow: run as the normal user (installs system layer + user layer), then run again as
+root (`sudo -i`) — the marker makes it skip the system layer and only configure root's home.
+`NODE_MAJOR` env var selects the NodeSource major version (default `26`).
+
+Every run writes a log file to `$HOME/profile_install_<TIMESTAMP>.log`. After `--dry-run`
+exits, `start_log_capture()` tees all stdout/stderr (incl. external command warnings,
+e.g. npm) into it; `log()`/`log_error()` then only print to avoid duplicates.
 
 ## Architecture of profile.sh
 
-The script follows a layered modular design, in source order:
+Script layout, in source order. There is no component menu: the system layer always installs
+everything, the user layer always runs all its steps.
 
 ### Global setup (top of file)
 - `set -euo pipefail`
+- Settings: `NODE_MAJOR`, `SHARE_DIR` (`/usr/local/share/profile`), `SYSTEM_MARKER`
+  (`$SHARE_DIR/.system-installed`), `COMMON_ZSH`, `SHARED_VIMRC`, `OMZ_DIR` (`/opt/oh-my-zsh`),
+  `TMUX_DIR` (`/opt/tmux`), `VIMRC_URL`, `NVIM_CONFIG_REPO`
+- `USER` fallback via `id -un`; `HOME` is forced to the real home from `getent passwd`
+  (sudo may keep the caller's `HOME`, which would leave root-owned files in someone else's home)
 - Constants: `TIMESTAMP`, `LOG_FILE`; `WORKDIR` (per-run `mktemp -d` scratch dir, removed on EXIT)
 - Architecture detection: `x86_64` / `aarch64` → `ARCH_DEB` (`amd64`/`arm64`),
   `ARCH_RPM`, `ARCH_NVIM`, `ARCH_GO` (goreleaser naming: `x86_64`/`arm64`), and
   `ARCH_TRIPLE` (rust triple prefix: `x86_64`/`aarch64`) — used for GitHub binary download URLs.
 
-### Distro abstraction
-- `detect_distro()` — reads `/etc/os-release`, sets `DISTRO_FAMILY` (`debian` | `fedora` | `rhel`),
-  and `PKG_UPDATE` / `PKG_INSTALL` commands per family
-- `pkg_name()` — maps canonical package names to distro-specific ones
-  (e.g. `dns-tools` → `dnsutils` on Debian, `bind-utils` on RPM; empty return = skip on this distro)
-- `install_packages()` — calls `$PKG_INSTALL`
-
 ### Utilities
-- `log()` / `log_error()` — write to stdout and `LOG_FILE`
+- `log()` / `log_error()` — print, and tee to `LOG_FILE` until `start_log_capture()` takes over
+- `as_root` — runs a command directly as root, otherwise via `sudo`; **all privileged commands use it**
 - `validate_github_api_response()` — validates GitHub API JSON responses
 - `check_url_exists()` — HEAD-request a URL before downloading
 - `backup_config()` — `cp -r <file> <file>.bak.<TIMESTAMP>`; backs up each target
   **at most once per run** (tracked in `_BACKED_UP` associative array)
+- `root_git_sync <repo> <dir>` — shallow clone as root, or `pull --ff-only` if present; then
+  makes the tree world-readable (`u=rwX,go=rX`)
+
+### Distro abstraction
+- `detect_distro()` — reads `/etc/os-release`, sets `DISTRO_FAMILY` (`debian` | `fedora` | `rhel`)
+- `pkg_update()` / `pkg_install()` — apt (non-interactive, `--force-confdef/--force-confold`) or dnf
+- `pkg_name()` — maps canonical package names to distro-specific ones
+  (e.g. `dns-tools` → `dnsutils` on Debian, `bind-utils` on RPM; empty return = skip on this distro)
+- `install_packages()` — bulk install; on failure retries package by package so one missing
+  package does not block the rest
 
 ### Bootstrap
-- `bootstrap_deps()` — installs missing `sudo`/`curl` (as root or via `su`), then makes sure
-  `jq`/`git` are present (every installer depends on them); it never touches groups or sudoers
-- `add_sudoers_entry()` — opt-in NOPASSWD entry (component 1): sanitizes a "."-containing
-  username for the sudoers.d filename, validates with `visudo -cf`, installs with mode 0440
+- `bootstrap_deps()` — installs missing `sudo`/`curl`/`jq`/`git`/`gpg` (as root, via sudo, or `su`
+  when sudo is absent); errors out if a tool is still missing. Never touches groups or sudoers.
+- `ensure_sudo()` — no-op for root; otherwise `sudo -v`, exits if sudo is unavailable.
+  There is no NOPASSWD helper any more.
 
-### Component installers
-Each tool has its own function that returns non-zero on failure (the main flow logs the
-error and continues to the next component):
+### System layer (`sys_*`) — once per machine, needs root/sudo
+Each function returns non-zero on failure; `run_system_step` logs it, records it in
+`SYSTEM_FAILED` and continues.
 
-1. **install_base_packages()** — enables EPEL on RPM systems; installs a canonical package
-   list resolved through `pkg_name()`; groupinstall "Development Tools" on RPM; downloads
-   `vimrc` from this repo to `~/.vimrc`
-2. **install_lazygit()** — latest release via GitHub API, arch-dependent binary
-3. **install_bottom()** — `.deb` / `.rpm` depending on `DISTRO_FAMILY`
-4. **install_lazyssh()** — tarball via GitHub API
-5. **install_oh_my_zsh()** — Oh-My-Zsh + plugins (zsh-syntax-highlighting, zsh-autosuggestions),
-   sets zsh as login shell; backs up `.zshrc`
-6. **install_tmux()** — clones gpakosz/.tmux, custom config (mouse, tmux-sessionist,
-   tmux-resurrect, tmux-continuum), prefix Ctrl+a
-7. **install_nvim()** — Neovim prebuilt tarball for the detected arch → `/opt/nvim`
-8. **install_nvim_config()** — clones `mas-kon/nvim` → `~/.config/nvim`; loads `nvm.sh` for PATH,
-   then installs `tree-sitter-cli` via npm (warns and skips if npm is absent)
-9. **install_nvm()** — NVM + Node.js LTS
-10. **install_uv()** — uv via astral.sh install script; PATH and shell completions in `.zshrc`
-11. **add_aliases()** — common aliases in `.zshrc`; conditional aliases for
-    bat (`batcat` on Debian, `bat` on RPM), `duf`, `lazygit`, `lazyssh`
+1. **sys_base_packages()** — EPEL on RPM; canonical package list through `pkg_name()`;
+   groupinstall "Development Tools" on RPM; `gping` (warning only if unavailable)
+2. **sys_lazygit()** — latest release via GitHub API, sha256 check, → `/usr/local/bin`
+3. **sys_bottom()** — `.deb` / `.rpm` by `DISTRO_FAMILY`, tarball fallback on RPM
+4. **sys_lazyssh()** — tarball via GitHub API, sha256 check, → `/usr/local/bin`
+5. **sys_nvim()** — prebuilt tarball → `/opt/nvim-<version>`, symlink `/usr/local/bin/nvim`
+6. **sys_nodejs()** — NodeSource repo set up by hand (key + sources + apt pin, or `.repo` on RPM),
+   `pkg_install nodejs`, then global `tree-sitter-cli` via npm with `--allow-scripts`
+7. **sys_uv()** — astral.sh installer downloaded to `WORKDIR` (not piped), `UV_INSTALL_DIR=/usr/local/bin`
+8. **sys_oh_my_zsh()** — `root_git_sync` of oh-my-zsh + zsh-syntax-highlighting + zsh-autosuggestions → `/opt/oh-my-zsh`
+9. **sys_tmux()** — `root_git_sync` of gpakosz/.tmux → `/opt/tmux`
+10. **sys_shared_files()** — vimrc → `$SHARED_VIMRC`; generates `$COMMON_ZSH` (`ZSH`, theme/plugins
+    defaults overridable from `~/.zshrc`, OMZ update disabled, PATH, aliases, bat/duf/lazygit/lazyssh
+    conditionals, uv completions)
 
-### Interactive menu and component state
-- `COMPONENT_KEYS` (`1 2 3 4 5 6 7 8 9 A B C`), `COMPONENT_NAMES`, `COMPONENT_DEFAULTS`,
-  `COMPONENT_STATE` — arrays; the same components are shown in README's table
-- `show_interactive_menu()` — applies mode overrides: `--min` sets
-  `N Y Y Y N N N N N N N Y`, `--full` sets all `Y`; default is all `Y` except sudoers (N);
-  then toggle loop for interactive mode
-- `component_enabled <key>` — checks the current state; used by `main()`
+`system_layer()` runs the steps in this order and writes `SYSTEM_MARKER` **only if every step
+succeeded**, so a partial install is retried on the next run.
+
+### User layer (`user_*`) — per user, no packages
+- `user_zshrc()` — replaces `~/.zshrc` with a stub that sources `$COMMON_ZSH` (old file backed up;
+  skipped if the stub is already there)
+- `user_vimrc()` — `~/.vimrc` → symlink to `$SHARED_VIMRC`
+- `user_tmux()` — `~/.tmux.conf` → symlink into `$TMUX_DIR`; `~/.tmux.conf.local` stays per user
+  (gpakosz parses it itself) and gets mouse, sessionist/resurrect/continuum, prefix Ctrl+a
+- `user_nvim_config()` — clones/updates `mas-kon/nvim` → `~/.config/nvim` (per user because
+  lazy.nvim writes `lazy-lock.json` there)
+- `user_shell()` — `chsh` to zsh
+- `user_leftovers_hint()` — logs old `~/.oh-my-zsh`, `~/.tmux`, `~/.nvm` that are no longer used
+
+`user_layer()` refuses to run if the system layer files are missing, then runs all steps and
+reports failed ones.
 
 ### CLI parsing and main flow
-- `parse_args()` — `--help`, `--dry-run`, `--min`, `--full`; unknown option → error, exit 1
+- `parse_args()` — `--help`, `--system`, `--user`, `--dry-run`; unknown option → error, exit 1
 - `main()` order:
-  1. `parse_args` → banner
-  2. `detect_distro` → `show_interactive_menu`
-  3. `--dry-run` → print enabled components, exit (before any system change, incl. `bootstrap_deps`)
-  4. `bootstrap_deps` (needed tools only; requires sudo to work — errors out otherwise,
-     never grants NOPASSWD or group membership on its own)
-  5. Run enabled installers via `component_enabled`, each as `install_x || log_error "…: failed, continuing."`
-  6. Order matters: aliases (C) run before nvm (A) and uv (B) so PATH is set before completions;
-     nvim config (9) runs AFTER nvm (A) because it needs npm from nvm for `tree-sitter-cli`
+  1. `parse_args` → banner → `detect_distro`
+  2. Decide `run_system`: `--system` → yes, `--user` → no, default → only if no marker file
+  3. `--dry-run` → print what would run, exit (before any system change, incl. `bootstrap_deps`)
+  4. `start_log_capture`
+  5. If `run_system`: `bootstrap_deps` → `ensure_sudo` → `system_layer`
+  6. `user_layer || true` → final log line
 
 ## Key Conventions
 
-- Every modification of shell configs goes through `backup_config()` first.
-- GitHub version detection uses the API + `jq` (`.$tag_name`); validate responses with
+- Privileged commands go through `as_root`, never bare `sudo`.
+- Every modification of user shell/editor configs goes through `backup_config()` first.
+- GitHub version detection uses the API + `jq` (`.tag_name`); validate responses with
   `validate_github_api_response`, check download URLs with `check_url_exists`.
-- Failure of a single component must never abort the whole script: installer returns 1,
-  main logs and continues.
-- Interactive (`y/N`) prompts default to "No" for safety.
-- Tools install to standard locations (`/usr/local/bin`, `~/.local/bin`, package managers).
+- Failure of a single step must never abort the whole script: the step returns 1,
+  the runner logs and continues.
+- Shared files under `/opt` and `/usr/local/share/profile` are root-owned and world-readable;
+  anything a user must write to (nvim config, `.tmux.conf.local`, `.zshrc`) lives in `$HOME`.
+- Tools install to standard locations (`/usr/local/bin`, `/opt`, package managers).
 - Bash arrays/associative arrays require Bash ≥ 4; the script targets Linux only, not macOS/BSD.
 
 ## Vim Configuration ([vimrc](vimrc))
@@ -154,9 +176,12 @@ Reference for Gmail SMTP relay setup. Not automated — manual configuration req
 When modifying scripts:
 - Mind the distro abstraction: new packages must go through `pkg_name()` mapping,
   not hardcoded package manager calls
+- New system-wide tools: add a `sys_*` function, register it in `system_layer()`, and update
+  the `--dry-run` text in `main()` and the README table
 - Test architecture detection and package resolution on both x86_64 and aarch64,
   and on both a Debian-family and an RPM-family system (`--dry-run` is a cheap smoke test)
 - Keep the error-handling pattern: check operation success, clean up on failure,
   log a descriptive error via `log_error`
 - Shell config changes should use `backup_config()` and be idempotent where possible
-  (grep before appending, e.g. `add_aliases()`)
+  (grep before appending, e.g. `user_zshrc()`, `user_tmux()`)
+- Do not edit `profile.sh.old`
