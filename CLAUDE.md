@@ -27,7 +27,7 @@ RHEL/Rocky/AlmaLinux. Architectures: x86_64 and aarch64.
 # Interactive (component selection menu) — default
 bash <(curl -fsSL https://raw.githubusercontent.com/mas-kon/profile/main/profile.sh)
 
-# Minimal (only base packages, oh-my-zsh, aliases — no nvim/tools)
+# Minimal (only base packages, oh-my-zsh, tmux, aliases — no nvim/tools)
 bash <(curl -fsSL https://raw.githubusercontent.com/mas-kon/profile/main/profile.sh) --min
 
 # Full (all components, no menu)
@@ -98,7 +98,7 @@ error and continues to the next component):
 - `COMPONENT_KEYS` (`1 2 3 4 5 6 7 8 9 A B C`), `COMPONENT_NAMES`, `COMPONENT_DEFAULTS`,
   `COMPONENT_STATE` — arrays; the same components are shown in README's table
 - `show_interactive_menu()` — applies mode overrides: `--min` sets
-  `N Y Y N N N N N N N N Y`, `--full` sets all `Y`; default is all `Y` except sudoers (N);
+  `N Y Y Y N N N N N N N Y`, `--full` sets all `Y`; default is all `Y` except sudoers (N);
   then toggle loop for interactive mode
 - `component_enabled <key>` — checks the current state; used by `main()`
 

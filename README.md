@@ -12,7 +12,7 @@
 bash <(curl -fsSL https://raw.githubusercontent.com/mas-kon/profile/main/profile.sh)
 ```
 
-### Минимальная установка (базовые пакеты, oh-my-zsh и алиасы, без nvim и инструментов)
+### Минимальная установка (базовые пакеты, oh-my-zsh, tmux и алиасы, без nvim и инструментов)
 
 ```shell
 bash <(curl -fsSL https://raw.githubusercontent.com/mas-kon/profile/main/profile.sh) --min

@@ -949,7 +949,7 @@ show_interactive_menu() {
     # Apply mode overrides before showing menu
     case "${MODE:-interactive}" in
         min)
-            COMPONENT_STATE=(N Y Y N N N N N N N N Y)
+            COMPONENT_STATE=(N Y Y Y N N N N N N N Y)
             return ;;
         full)
             COMPONENT_STATE=(Y Y Y Y Y Y Y Y Y Y Y Y)
@@ -1016,7 +1016,7 @@ parse_args() {
             --help|-h)
                 echo "Usage: $0 [--help] [--dry-run] [--min] [--full]"
                 echo ""
-                echo "  --min       Install base packages, oh-my-zsh, aliases only (no nvim/tools)"
+                echo "  --min       Install base packages, oh-my-zsh, tmux, aliases only (no nvim/tools)"
                 echo "  --full      Install all components"
                 echo "  --dry-run   Show what would be installed, then exit"
                 exit 0 ;;
