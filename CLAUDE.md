@@ -59,6 +59,8 @@ everything, the user layer always runs all its steps.
   `TMUX_DIR` (`/opt/tmux`), `VIMRC_URL`, `NVIM_CONFIG_REPO`
 - `USER` fallback via `id -un`; `HOME` is forced to the real home from `getent passwd`
   (sudo may keep the caller's `HOME`, which would leave root-owned files in someone else's home)
+- `SELF_CMD` — how hints tell the user to rerun the script: `$0` for a real file, the
+  `bash <(curl …)` command otherwise (`$0` is `/dev/fd/N` under process substitution)
 - Constants: `TIMESTAMP`, `LOG_FILE`; `WORKDIR` (per-run `mktemp -d` scratch dir, removed on EXIT)
 - Architecture detection: `x86_64` / `aarch64` → `ARCH_DEB` (`amd64`/`arm64`),
   `ARCH_RPM`, `ARCH_NVIM`, `ARCH_GO` (goreleaser naming: `x86_64`/`arm64`), and
@@ -104,7 +106,8 @@ Each function returns non-zero on failure; `run_system_step` logs it, records it
 8. **sys_oh_my_zsh()** — `root_git_sync` of oh-my-zsh + zsh-syntax-highlighting + zsh-autosuggestions → `/opt/oh-my-zsh`
 9. **sys_tmux()** — `root_git_sync` of gpakosz/.tmux → `/opt/tmux`
 10. **sys_shared_files()** — vimrc → `$SHARED_VIMRC`; generates `$COMMON_ZSH` (`ZSH`, theme/plugins
-    defaults overridable from `~/.zshrc`, OMZ update disabled, PATH, aliases, bat/duf/lazygit/lazyssh
+    defaults overridable from `~/.zshrc`, OMZ update disabled, per-user `ZSH_CACHE_DIR`
+    (`~/.cache/oh-my-zsh`, because `$ZSH` is root-owned), PATH, aliases, bat/duf/lazygit/lazyssh
     conditionals, uv completions)
 
 `system_layer()` runs the steps in this order and writes `SYSTEM_MARKER` **only if every step

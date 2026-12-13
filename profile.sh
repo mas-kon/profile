@@ -22,12 +22,21 @@ SHARED_VIMRC="$SHARE_DIR/vimrc"
 OMZ_DIR=/opt/oh-my-zsh
 TMUX_DIR=/opt/tmux
 
+SCRIPT_URL="https://raw.githubusercontent.com/mas-kon/profile/main/profile.sh"
 VIMRC_URL="https://raw.githubusercontent.com/mas-kon/profile/main/vimrc"
 NVIM_CONFIG_REPO="https://github.com/mas-kon/nvim"
 
 # === Constants ================================================================
 
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+
+# How to rerun this script in hints. Under `bash <(curl …)` $0 is /dev/fd/N,
+# which is useless to print — show the real command instead.
+if [[ -f "$0" ]]; then
+    SELF_CMD="$0"
+else
+    SELF_CMD="bash <(curl -fsSL $SCRIPT_URL)"
+fi
 
 # $USER may be unset in containers; guard against `set -u`.
 USER="${USER:-$(id -un 2>/dev/null || true)}"
@@ -571,6 +580,11 @@ sys_shared_files() {
 # Shared install is updated by root (profile.sh --system), not per user.
 zstyle ':omz:update' mode disabled
 
+# $ZSH is root-owned, so the default $ZSH/cache is not writable for regular
+# users, while plugins (docker, kubectl, aws…) write completions there.
+: ${ZSH_CACHE_DIR:=${XDG_CACHE_HOME:-$HOME/.cache}/oh-my-zsh}
+[[ -d $ZSH_CACHE_DIR/completions ]] || mkdir -p "$ZSH_CACHE_DIR/completions"
+
 source "$ZSH/oh-my-zsh.sh"
 
 typeset -U path
@@ -760,7 +774,7 @@ user_leftovers_hint() {
 user_layer() {
     log "=== User layer for $USER ($HOME) ==="
     if [[ ! -f "$COMMON_ZSH" || ! -d "$OMZ_DIR" || ! -d "$TMUX_DIR" ]]; then
-        log_error "System layer is missing. Run: $0 --system"
+        log_error "System layer is missing. Run: $SELF_CMD --system"
         return 1
     fi
     local step failed=()
@@ -785,7 +799,7 @@ parse_args() {
         case "$1" in
             --help|-h)
                 cat <<EOF
-Usage: $0 [--system | --user] [--dry-run]
+Usage: $SELF_CMD [--system | --user] [--dry-run]
 
   (no option)  System layer if not installed yet, then user layer.
   --system     (Re)install/update the system layer, then user layer.
