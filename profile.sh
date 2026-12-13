@@ -69,10 +69,11 @@ esac
 # === Logging ==================================================================
 
 LOG_CAPTURED=0
+DRY_RUN=0   # set by --dry-run; nothing is written to LOG_FILE then
 
 log() {
     local msg="[$(date '+%H:%M:%S')] $*"
-    if [[ "$LOG_CAPTURED" -eq 1 ]]; then
+    if [[ "$LOG_CAPTURED" -eq 1 || "$DRY_RUN" -eq 1 ]]; then
         echo "$msg"
     else
         echo "$msg" | tee -a "$LOG_FILE"
@@ -81,7 +82,7 @@ log() {
 
 log_error() {
     local msg="[$(date '+%H:%M:%S')] ERROR: $*"
-    if [[ "$LOG_CAPTURED" -eq 1 ]]; then
+    if [[ "$LOG_CAPTURED" -eq 1 || "$DRY_RUN" -eq 1 ]]; then
         echo "$msg" >&2
     else
         echo "$msg" | tee -a "$LOG_FILE" >&2
@@ -792,7 +793,6 @@ user_layer() {
 # === CLI ======================================================================
 
 MODE="auto"
-DRY_RUN=0
 
 parse_args() {
     while [[ $# -gt 0 ]]; do
@@ -825,7 +825,7 @@ main() {
     parse_args "$@"
 
     echo "profile.sh — Linux environment setup"
-    echo "Log: $LOG_FILE"
+    [[ "$DRY_RUN" -eq 1 ]] || echo "Log: $LOG_FILE"
     echo ""
 
     detect_distro

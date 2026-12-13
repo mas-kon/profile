@@ -43,9 +43,10 @@ Typical flow: run as the normal user (installs system layer + user layer), then 
 root (`sudo -i`) — the marker makes it skip the system layer and only configure root's home.
 `NODE_MAJOR` env var selects the NodeSource major version (default `26`).
 
-Every run writes a log file to `$HOME/profile_install_<TIMESTAMP>.log`. After `--dry-run`
-exits, `start_log_capture()` tees all stdout/stderr (incl. external command warnings,
-e.g. npm) into it; `log()`/`log_error()` then only print to avoid duplicates.
+Every real run writes a log file to `$HOME/profile_install_<TIMESTAMP>.log`; `--dry-run` writes
+nothing (`log()`/`log_error()` only print when `DRY_RUN=1`). `start_log_capture()` tees all
+stdout/stderr (incl. external command warnings, e.g. npm) into the file; `log()`/`log_error()`
+then only print to avoid duplicates.
 
 ## Architecture of profile.sh
 
